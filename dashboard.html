@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IG Unfollow Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0a0a0a; color: #e0e0e0; font-family: 'SF Mono', 'Fira Code', monospace; font-size: 13px; }
+
+  header { background: #111; border-bottom: 1px solid #222; padding: 14px 24px; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 15px; font-weight: 600; color: #fff; letter-spacing: 0.5px; }
+  #wakelock-btn { margin-left: auto; padding: 5px 14px; border-radius: 20px; border: 1px solid #2a2a2a; background: #1a1a1a; color: #555; font-size: 11px; font-family: inherit; cursor: pointer; transition: all 0.2s; }
+  #wakelock-btn:hover { border-color: #444; color: #aaa; }
+  #wakelock-btn.active { border-color: #22c55e; color: #22c55e; background: #0f1f0f; }
+  #wakelock-btn.unsupported { opacity: 0.3; cursor: not-allowed; }
+  #status-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; flex-shrink: 0; }
+  #status-dot.running { background: #22c55e; box-shadow: 0 0 6px #22c55e; animation: pulse 2s infinite; }
+  #status-dot.done { background: #3b82f6; }
+  #status-dot.starting { background: #eab308; }
+  #status-dot.blocked { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+  #blocked-banner { display: none; background: #ef4444; color: #fff; text-align: center; padding: 10px; font-weight: 700; font-size: 13px; letter-spacing: 0.5px; }
+  #blocked-banner.visible { display: block; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  #status-label { color: #888; font-size: 12px; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; gap: 1px; background: #1a1a1a; height: calc(100vh - 53px); }
+
+  .panel { background: #0f0f0f; overflow: hidden; display: flex; flex-direction: column; }
+  .panel-header { padding: 10px 16px; background: #141414; border-bottom: 1px solid #1e1e1e; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #555; display: flex; justify-content: space-between; align-items: center; }
+  .panel-header span { color: #888; }
+  .panel-body { padding: 16px; overflow-y: auto; flex: 1; }
+
+  /* Stats row */
+  .stats { grid-column: 1 / -1; display: flex; gap: 1px; background: #1a1a1a; }
+  .stat { flex: 1; background: #0f0f0f; padding: 16px 20px; }
+  .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #444; margin-bottom: 6px; }
+  .stat-value { font-size: 28px; font-weight: 700; color: #fff; transition: color 0.3s; }
+  .stat-value.flash { color: #22c55e; }
+  .stat-sub { font-size: 11px; color: #555; margin-top: 3px; }
+
+  /* Current card */
+  .current-card { background: #141414; border: 1px solid #222; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+  .current-username { font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 10px; }
+  .current-username a { color: inherit; text-decoration: none; }
+  .current-username a:hover { color: #e1306c; }
+  .stage-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .stage { padding: 3px 10px; border-radius: 20px; font-size: 11px; border: 1px solid #2a2a2a; color: #555; }
+  .stage.active { border-color: #3b82f6; color: #3b82f6; background: #1e2a3a; }
+  .stage.done-unfollow { border-color: #ef4444; color: #ef4444; background: #2a1a1a; }
+  .stage.done-keep { border-color: #22c55e; color: #22c55e; background: #1a2a1a; }
+
+  .decision-badge { display: inline-block; padding: 4px 14px; border-radius: 4px; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+  .decision-badge.UNFOLLOW { background: #ef4444; color: #fff; }
+  .decision-badge.KEEP { background: #22c55e; color: #fff; }
+
+  .screenshot-wrap { margin-top: 12px; text-align: center; }
+  .screenshot-wrap img { max-width: 100%; max-height: 300px; border-radius: 6px; border: 1px solid #222; }
+
+  /* OCR panel */
+  .ocr-text { white-space: pre-wrap; font-size: 12px; color: #888; line-height: 1.6; background: #0a0a0a; padding: 12px; border-radius: 6px; border: 1px solid #1a1a1a; max-height: 100%; overflow-y: auto; }
+
+  /* Feed */
+  .feed-item { padding: 10px 0; border-bottom: 1px solid #1a1a1a; display: flex; gap: 12px; align-items: flex-start; }
+  .feed-item:last-child { border-bottom: none; }
+  .feed-ts { color: #444; font-size: 11px; flex-shrink: 0; padding-top: 1px; }
+  .feed-username { color: #ccc; font-weight: 600; }
+  .feed-username a { color: inherit; text-decoration: none; }
+  .feed-username a:hover { color: #e1306c; }
+  .feed-action { font-size: 11px; color: #555; margin-top: 2px; }
+  .feed-ocr { font-size: 11px; color: #444; margin-top: 4px; white-space: pre-wrap; max-height: 60px; overflow: hidden; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 3px; font-size: 10px; font-weight: 700; flex-shrink: 0; margin-top: 2px; }
+  .badge.unfollowed { background: #ef4444; color: #fff; }
+  .badge.kept { background: #22c55e; color: #fff; }
+  .badge.unfollow_failed { background: #f59e0b; color: #000; }
+
+  .empty { color: #333; font-size: 12px; padding: 20px 0; }
+
+  ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: #0a0a0a; } ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div id="blocked-banner">⛔ Instagram rate-limited — unfollows silently ignored. Script stopped. Wake lock released.</div>
+<header>
+  <div id="status-dot" class="starting"></div>
+  <h1>IG Unfollow Dashboard</h1>
+  <span id="status-label">connecting...</span>
+  <button id="wakelock-btn" title="Prevent screen sleep">☀ Wake Lock</button>
+</header>
+
+<div class="grid">
+  <!-- Stats row -->
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-label">Unfollowed</div>
+      <div class="stat-value" id="s-unfollowed">—</div>
+      <div class="stat-sub">total all-time</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Kept (session)</div>
+      <div class="stat-value" id="s-kept">—</div>
+      <div class="stat-sub">follows back or personal</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Processed (total)</div>
+      <div class="stat-value" id="s-processed">—</div>
+      <div class="stat-sub">all-time seen</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Stage</div>
+      <div class="stat-value" id="s-stage" style="font-size:18px;padding-top:6px">—</div>
+      <div class="stat-sub" id="s-rate-wait"></div>
+    </div>
+  </div>
+
+  <!-- Current profile -->
+  <div class="panel">
+    <div class="panel-header">Current Profile <span id="current-ts"></span></div>
+    <div class="panel-body" id="current-body">
+      <div class="empty">Waiting for first account...</div>
+    </div>
+  </div>
+
+  <!-- OCR dump -->
+  <div class="panel">
+    <div class="panel-header">OCR Dump <span id="ocr-chars"></span></div>
+    <div class="panel-body">
+      <pre class="ocr-text" id="ocr-text">—</pre>
+    </div>
+  </div>
+
+  <!-- Feed -->
+  <div class="panel" style="grid-column: 1 / -1; max-height: 280px;">
+    <div class="panel-header">Recent Activity <span id="feed-count"></span></div>
+    <div class="panel-body" id="feed-body">
+      <div class="empty">No activity yet.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STAGES = ['visiting','dump','llm','rate_limit','unfollowing','unfollowed','kept','unfollow_failed'];
+const STAGE_LABELS = {
+  visiting: 'Visiting Profile',
+  dump: 'Reading UI Text',
+  llm: 'Asking LLM',
+  rate_limit: 'Rate Limiting',
+  unfollowing: 'Unfollowing',
+  unfollowed: 'Unfollowed ✓',
+  kept: 'Kept ♥',
+  unfollow_failed: 'Unfollow Failed',
+};
+
+function flash(el) {
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 600);
+}
+
+function stageClass(stage) {
+  if (stage === 'unfollowed' || stage === 'unfollow_failed') return 'done-unfollow';
+  if (stage === 'kept') return 'done-keep';
+  return 'active';
+}
+
+let lastUnfollowed = null;
+let lastKept = null;
+let lastProcessed = null;
+
+function render(s) {
+  // Status dot
+  const dot = document.getElementById('status-dot');
+  dot.className = s.status || 'starting';
+  document.getElementById('status-label').textContent = s.status || '—';
+
+  // Blocked banner + release wake lock
+  if (s.status === 'blocked') {
+    document.getElementById('blocked-banner').classList.add('visible');
+    releaseWakeLock();
+  }
+
+  // Stats
+  const su = document.getElementById('s-unfollowed');
+  const sk = document.getElementById('s-kept');
+  const sp = document.getElementById('s-processed');
+
+  if (s.total_unfollowed !== lastUnfollowed) { su.textContent = s.total_unfollowed ?? '—'; flash(su); lastUnfollowed = s.total_unfollowed; }
+  if (s.total_kept !== lastKept) { sk.textContent = s.total_kept ?? '—'; flash(sk); lastKept = s.total_kept; }
+  if (s.total_processed !== lastProcessed) { sp.textContent = s.total_processed ?? '—'; lastProcessed = s.total_processed; }
+
+  const stageLabel = STAGE_LABELS[s.current_stage] || s.current_stage || '—';
+  document.getElementById('s-stage').textContent = stageLabel;
+  const rw = document.getElementById('s-rate-wait');
+  rw.textContent = s.rate_limit_wait > 0 ? `waiting ${s.rate_limit_wait}s` : '';
+
+  // Current profile
+  if (s.current_username) {
+    const igUrl = `https://www.instagram.com/${s.current_username}/`;
+    const stages = STAGES.slice(0, STAGES.indexOf(s.current_stage) + 1);
+    const stagePills = stages.map(st => {
+      const cls = st === s.current_stage ? stageClass(st) : '';
+      return `<span class="stage ${cls}">${STAGE_LABELS[st] || st}</span>`;
+    }).join('');
+
+    const decisionHtml = s.current_decision
+      ? `<div style="margin-bottom:10px"><span class="decision-badge ${s.current_decision}">${s.current_decision}</span></div>`
+      : '';
+
+    const screenshotHtml = (s.current_stage === 'llm' || s.current_stage === 'unfollowed' || s.current_stage === 'kept' || s.current_stage === 'unfollow_failed')
+      ? `<div class="screenshot-wrap"><img src="/screenshot/${encodeURIComponent(s.current_username)}?t=${Date.now()}" alt="screenshot" onerror="this.style.display='none'"></div>`
+      : '';
+
+    document.getElementById('current-body').innerHTML = `
+      <div class="current-card">
+        <div class="current-username"><a href="${igUrl}" target="_blank">@${s.current_username}</a></div>
+        <div class="stage-row">${stagePills}</div>
+        ${decisionHtml}
+        ${screenshotHtml}
+      </div>`;
+    document.getElementById('current-ts').textContent = new Date().toLocaleTimeString();
+  }
+
+  // OCR
+  const ocr = s.current_ocr || '';
+  document.getElementById('ocr-text').textContent = ocr || '—';
+  document.getElementById('ocr-chars').textContent = ocr ? `${ocr.length} chars` : '';
+
+  // Feed
+  if (s.feed && s.feed.length > 0) {
+    document.getElementById('feed-count').textContent = `${s.feed.length} recent`;
+    document.getElementById('feed-body').innerHTML = s.feed.map(item => {
+      const badgeCls = item.action;
+      const igUrl = `https://www.instagram.com/${item.username}/`;
+      const ocrSnippet = item.ocr ? `<div class="feed-ocr">${item.ocr.replace(/</g,'&lt;').substring(0,200)}</div>` : '';
+      const reasonNote = item.reason ? ` · ${item.reason}` : '';
+      return `<div class="feed-item">
+        <div class="feed-ts">${item.ts}</div>
+        <div style="flex:1">
+          <div class="feed-username"><a href="${igUrl}" target="_blank">@${item.username}</a></div>
+          <div class="feed-action">${item.action}${reasonNote}</div>
+          ${ocrSnippet}
+        </div>
+        <span class="badge ${badgeCls}">${item.action.toUpperCase()}</span>
+      </div>`;
+    }).join('');
+  }
+}
+
+// Wake Lock
+let wakeLock = null;
+const btn = document.getElementById('wakelock-btn');
+
+async function requestWakeLock() {
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    btn.classList.add('active');
+    btn.textContent = '☀ Wake Lock ON';
+    wakeLock.addEventListener('release', () => {
+      btn.classList.remove('active');
+      btn.textContent = '☀ Wake Lock';
+      wakeLock = null;
+    });
+  } catch (e) {
+    console.warn('Wake lock failed:', e);
+  }
+}
+
+async function releaseWakeLock() {
+  if (wakeLock) { await wakeLock.release(); }
+}
+
+if ('wakeLock' in navigator) {
+  btn.addEventListener('click', () => wakeLock ? releaseWakeLock() : requestWakeLock());
+  // Re-acquire after tab becomes visible again
+  document.addEventListener('visibilitychange', () => {
+    if (wakeLock && document.visibilityState === 'visible') requestWakeLock();
+  });
+} else {
+  btn.classList.add('unsupported');
+  btn.title = 'Wake Lock API not supported in this browser';
+}
+
+const es = new EventSource('/events');
+es.onmessage = e => render(JSON.parse(e.data));
+es.onerror = () => {
+  document.getElementById('status-label').textContent = 'disconnected — retrying...';
+  document.getElementById('status-dot').className = 'starting';
+};
+</script>
+</body>
+</html>

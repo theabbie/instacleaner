@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+instacleaner_*.json
+instacleaner_*.csv
+ig_*.json
+ig_*.csv
+session.json
+.env
